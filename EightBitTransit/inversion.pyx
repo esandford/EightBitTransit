@@ -1,4 +1,4 @@
-# cython: profile=True
+# cython: profile=True, language_level=3
 from __future__ import division
 import numpy as np
 cimport numpy as np
@@ -39,7 +39,7 @@ cpdef bruteForceSearch(int N, int M, double t_ref, double v, str LDlaw, list LDC
     #tktk this won't work when trial_LC is shorter than obsLC, i.e. when overlapTimes is shorter than times
     bestRMS = RMS(obsLC,obsLCerr,trial_LC)
 
-    nCombinations = 2**(N * M)
+    nCombinations = 1 << (N * M)
 
     for n in range(nCombinations):
         #if n%100000 == 0:
@@ -1159,7 +1159,7 @@ def wedgeNegativeEdge(tau):
 
                     extra_spillin_j = np.arange(j-(int(np.floor(sameDuration_forOpacity_int/2))), j+(int(np.floor(sameDuration_forOpacity_int/2))) + 1)
                     extra_spillin_j = extra_spillin_j[(extra_spillin_j >= 0.) &  (extra_spillin_j < M)]
-                    extra_spillin_j = extra_spillin_j[np.where(np.in1d(extra_spillin_j, spillin_j, invert=True))[0]]
+                    extra_spillin_j = extra_spillin_j[np.where(np.isin(extra_spillin_j, spillin_j, invert=True))[0]]
 
                     #let outermost negative opacities flow in, where the distribution of where the opacities come from is proportional to
                     # the pixel's "contribution" to the transit duration
@@ -1242,7 +1242,7 @@ def wedgeNegativeEdge(tau):
 
                     extra_spillin_j = np.arange(j-(int(np.floor(sameDuration_forOpacity_int/2))), j+(int(np.floor(sameDuration_forOpacity_int/2))) + 1)
                     extra_spillin_j = extra_spillin_j[(extra_spillin_j >= 0.) &  (extra_spillin_j < M)]
-                    extra_spillin_j = extra_spillin_j[np.where(np.in1d(extra_spillin_j, spillin_j, invert=True))[0]]
+                    extra_spillin_j = extra_spillin_j[np.where(np.isin(extra_spillin_j, spillin_j, invert=True))[0]]
 
                     #let outermost opacities flow in, where the distribution of where the opacities come from is proportional to
                     # the pixel's "contribution" to the transit duration
@@ -1358,7 +1358,7 @@ def wedgeOptimize_sym(tau, obsLC, obsLCerr, areas):
 
                     extra_spillin_j = np.arange(j-(int(np.floor(sameDuration_forOpacity_int/2))), j+(int(np.floor(sameDuration_forOpacity_int/2))) + 1)
                     extra_spillin_j = extra_spillin_j[(extra_spillin_j >= 0.) &  (extra_spillin_j < M)]
-                    extra_spillin_j = extra_spillin_j[np.where(np.in1d(extra_spillin_j, spillin_j, invert=True))[0]]
+                    extra_spillin_j = extra_spillin_j[np.where(np.isin(extra_spillin_j, spillin_j, invert=True))[0]]
 
                     #let outermost opacities flow in, where the distribution of where the opacities come from is proportional to
                     # the pixel's "contribution" to the transit duration
@@ -1508,7 +1508,7 @@ def wedgeOptimize_sym(tau, obsLC, obsLCerr, areas):
 
                     extra_spillin_j = np.arange(j-(int(np.floor(sameDuration_forOpacity_int/2))), j+(int(np.floor(sameDuration_forOpacity_int/2))) + 1)
                     extra_spillin_j = extra_spillin_j[(extra_spillin_j >= 0.) &  (extra_spillin_j < M)]
-                    extra_spillin_j = extra_spillin_j[np.where(np.in1d(extra_spillin_j, spillin_j, invert=True))[0]]
+                    extra_spillin_j = extra_spillin_j[np.where(np.isin(extra_spillin_j, spillin_j, invert=True))[0]]
 
                     #let outermost opacities flow in, where the distribution of where the opacities come from is proportional to
                     # the pixel's "contribution" to the transit duration
@@ -1852,8 +1852,8 @@ def symmetrize_design_matrix(design_matrix, cross_axis=0):
     if cross_axis != 0:
         design_matrix = np.swapaxes(design_matrix, 0, cross_axis)
     original_length = design_matrix.shape[0]
-    sym_length = np.ceil(original_length / 2).astype(np.int) #full height of symmetrized design matrix
-    reflected_length = np.floor(original_length / 2).astype(np.int) #height of part that gets reflected
+    sym_length = np.ceil(original_length / 2).astype(int) #full height of symmetrized design matrix
+    reflected_length = np.floor(original_length / 2).astype(int) #height of part that gets reflected
     
     sym_design_matrix = (design_matrix[:sym_length] + 
                             design_matrix[-sym_length:][::-1])

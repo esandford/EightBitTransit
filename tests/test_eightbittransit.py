@@ -2,8 +2,9 @@
 import numpy as np
 import pytest
 
-from EightBitTransit.cGridFunctions import pixeloverlaparea
+from EightBitTransit.cGridFunctions import pixeloverlaparea, lowres_grid
 from EightBitTransit.cTransitingImage import TransitingImage
+from EightBitTransit import inversion, misc
 
 
 def light_curve(grid, t, v=1., **kwargs):
@@ -49,3 +50,19 @@ def test_gen_LC_new_times():
         ti = TransitingImage(opacitymat=grid, v=1., t_ref=0., t_arr=t1)
         ti.gen_LC(t1)
         np.testing.assert_allclose(ti.gen_LC(t2)[0], light_curve(grid, t2)[0])
+
+
+def test_modern_stack_compat(tmp_path):
+    t = np.linspace(-1., 1., 11)
+    ti = TransitingImage(opacitymat=np.ones((4, 4)), v=1., t_ref=0., t_arr=t)
+    out = tmp_path / "grid.png"
+    ti.plot_grid(save=True, filename=str(out))
+    assert out.exists()
+    assert lowres_grid(np.ones((4, 4)), ti.positions, 2, method="mode").shape == (2, 2)
+    assert misc.lowres_grid_ti(ti, 2, method="mode").shape == (2, 2)
+    D = np.ones((5, 3, 7))
+    assert inversion.symmetrize_design_matrix(D).shape == (3, 3, 7)
+    grid = np.zeros((4, 9))
+    grid[1:-1, 4] = 0.1
+    grid[0, 4] = grid[-1, 4] = -0.3
+    assert inversion.wedgeNegativeEdge(grid).shape == (4, 9)

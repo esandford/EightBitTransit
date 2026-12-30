@@ -1,9 +1,9 @@
-# cython: profile=True
+# cython: profile=True, language_level=3
 from __future__ import division
 import numpy as np
 import matplotlib.pyplot as plt
 import warnings
-from scipy import misc, stats
+from scipy import stats
 from .cGridFunctions import *
 
 __all__ = ['TransitingImage']
@@ -27,7 +27,7 @@ class TransitingImage(object):
 		allowed_keys = ["imfile","lowres","lowrestype","lowresround","opacitymat","v","t_ref","LDlaw","LDCs", "t_arr", "positions", "areas"]
 		
 		#update with values passed in kwargs. values not passed in kwargs will remain None
-		self.__dict__.update((k,v) for k,v in kwargs.iteritems() if k in allowed_keys)
+		self.__dict__.update((k,v) for k,v in kwargs.items() if k in allowed_keys)
 		
 		#check for required kwargs
 		if not (("imfile" in kwargs) or ("opacitymat" in kwargs)):
@@ -165,7 +165,7 @@ class TransitingImage(object):
 		if save is False:
 			plt.show()
 		elif save is True:
-			plt.savefig(filename, fmt="png")
+			plt.savefig(filename, format="png")
 		
 		plt.close()
 		return None

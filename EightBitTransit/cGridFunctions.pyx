@@ -1,8 +1,8 @@
-# cython: profile=True
+# cython: profile=True, language_level=3
 from __future__ import division
 import numpy as np
 import copy
-from scipy import misc, stats
+from scipy import stats
 from imageio import imread
 from libc.math cimport sqrt, asin
 
@@ -124,7 +124,7 @@ def pixelate_image(imfile, nside, method='mode', rounding=False):
 			thisneighborhoodmask = ((tau_orig_pos[:,:,0] > leftedge) & (tau_orig_pos[:,:,0] < rightedge) & (tau_orig_pos[:,:,1] > bottomedge) & (tau_orig_pos[:,:,1] < topedge))
 			
 			if method=='mode':
-				tau[i,j] = np.round(stats.mode(tau_orig[thisneighborhoodmask],axis=None)[0][0])
+				tau[i,j] = np.round(np.ravel(stats.mode(tau_orig[thisneighborhoodmask],axis=None)[0])[0])
 			elif method=='mean':
 				if rounding==True:
 					tau[i,j] = np.round(np.mean(tau_orig[thisneighborhoodmask]))
@@ -180,7 +180,7 @@ def lowres_grid(opacitymat, positions, nside, method='mean', rounding=False):
 		thisneighborhoodmask = ((tau_orig_pos[:,:,0] > leftedge) & (tau_orig_pos[:,:,0] < rightedge) & (tau_orig_pos[:,:,1] > bottomedge) & (tau_orig_pos[:,:,1] < topedge))
 		
 		if method=='mode':
-			lowres_tau[i,j] = np.round(stats.mode(opacitymat[thisneighborhoodmask],axis=None)[0][0])
+			lowres_tau[i,j] = np.round(np.ravel(stats.mode(opacitymat[thisneighborhoodmask],axis=None)[0])[0])
 		elif method=='mean':
 			if rounding==True:
 				lowres_tau[i,j] = np.round(np.mean(opacitymat[thisneighborhoodmask]))
