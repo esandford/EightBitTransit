@@ -1,10 +1,10 @@
-# cython: profile=True
+# cython: profile=True, language_level=3
 from __future__ import division
 import numpy as np
 import copy
-from scipy import misc, stats
+from scipy import stats
 from imageio import imread
-from collections import Counter
+from libc.math cimport sqrt, asin
 
 __all__ = ['positions', 'pixelate_image', 'lowres_grid', 'pixeloverlaparea', 'LDfluxsmall']
 
@@ -124,7 +124,7 @@ def pixelate_image(imfile, nside, method='mode', rounding=False):
 			thisneighborhoodmask = ((tau_orig_pos[:,:,0] > leftedge) & (tau_orig_pos[:,:,0] < rightedge) & (tau_orig_pos[:,:,1] > bottomedge) & (tau_orig_pos[:,:,1] < topedge))
 			
 			if method=='mode':
-				tau[i,j] = np.round(stats.mode(tau_orig[thisneighborhoodmask],axis=None)[0][0])
+				tau[i,j] = np.round(np.ravel(stats.mode(tau_orig[thisneighborhoodmask],axis=None)[0])[0])
 			elif method=='mean':
 				if rounding==True:
 					tau[i,j] = np.round(np.mean(tau_orig[thisneighborhoodmask]))
@@ -180,7 +180,7 @@ def lowres_grid(opacitymat, positions, nside, method='mean', rounding=False):
 		thisneighborhoodmask = ((tau_orig_pos[:,:,0] > leftedge) & (tau_orig_pos[:,:,0] < rightedge) & (tau_orig_pos[:,:,1] > bottomedge) & (tau_orig_pos[:,:,1] < topedge))
 		
 		if method=='mode':
-			lowres_tau[i,j] = np.round(stats.mode(opacitymat[thisneighborhoodmask],axis=None)[0][0])
+			lowres_tau[i,j] = np.round(np.ravel(stats.mode(opacitymat[thisneighborhoodmask],axis=None)[0])[0])
 		elif method=='mean':
 			if rounding==True:
 				lowres_tau[i,j] = np.round(np.mean(opacitymat[thisneighborhoodmask]))
@@ -189,7 +189,13 @@ def lowres_grid(opacitymat, positions, nside, method='mean', rounding=False):
 		
 	return lowres_tau
 
-cpdef pixeloverlaparea(double x0, double y0, double w):
+cdef double circle_integral(double x):
+	"""
+	Integral of sqrt(1 - x**2), i.e. of the upper half of the unit circle, for -1 <= x <= 1.
+	"""
+	return 0.5*(x*sqrt((1. - x)*(1. + x)) + asin(x))
+
+cpdef double pixeloverlaparea(double x0, double y0, double w):
 	"""
 	Calculates the area of overlap of a square pixel at centered at (x0, y0) of width w with the stellar disk.
 	
@@ -199,310 +205,68 @@ cpdef pixeloverlaparea(double x0, double y0, double w):
 	w = pixel width
 	
 	Outputs:
-	area = approximate area of overlap between pixel and stellar disk
+	norm_area = exact area of overlap between pixel and stellar disk, normalized by the area of the stellar disk
 	"""
 	cdef:
-		double rsq, chord, area, norm_area, unobscured_area, edgedist, h, triarea, xd00, xd01, triarea0, triarea1, chord0, chord1, yd00, yd01
-		double xarr[8]
-		double yarr[8]
-		double verts[8]
-		double sqrt2=1.41421356
-		int i, jj, num_intersections
-		list xg, yg, vg
+		double left, right, bottom, top, a, b, mid, limb, upper, lower, area, tmp, pi=3.141592653589793
+		double edges[6]
+		double ys[2]
+		int i, j, n
 	
-	#radial distance squared minus 1
-	rsq = x0**2 + y0**2 - 1.
+	#part of the pixel's x-range that overlaps the stellar disk
+	left = max(x0 - 0.5*w, -1.)
+	right = min(x0 + 0.5*w, 1.)
+	bottom = y0 - 0.5*w
+	top = y0 + 0.5*w
 	
-	#calculate area of overlap between pixel and sky-projected stellar disk
-	if rsq > ((sqrt2*w)):
-		#pixel is guaranteed to be fully outside the star
-		area = 0.0
-		#print "outside"
+	if left >= right or bottom >= 1. or top <= -1.:
+		return 0.
 	
-	elif rsq < (-1.*sqrt2*w):
-		#pixel is guaranteed to be fully inside the star
-		area = w**2
-		#print "inside"
-
-	else:
-		#pixel overlap possible, but not guaranteed
-		
-		#possible intersections:
-		# 0: x0**2 + (y0 + w/2)**2 = 1. (top side of pixel intersects)
-		# 1: negative root of same
-		# 2: (x0 + w/2)**2 + y0**2 = 1. (right side of pixel intersects)
-		# 3: negative root of same
-		# 4: x0**2 + (y0 - w/2)**2 = 1. (bottom side of pixel intersects)
-		# 5: negative root of same
-		# 6: (x0 - w/2)**2 + y0**2 = 1. (left side of pixel intersects)
-		# 7: negative root of same
-		
-		#calculate x-coordinates of intersection solutions
-		#xarr = np.zeros(8)
-		xarr[0] = ((1. - 0.5*w - y0)*(1. + 0.5*w + y0))**0.5
-		xarr[1] = -1.*xarr[0]
-		
-		xarr[2] = x0 + 0.5*w
-		xarr[3] = xarr[2]
-		
-		xarr[4] = -1.*((1. + 0.5*w - y0)*(1. - 0.5*w + y0))**0.5
-		xarr[5] = -1.*xarr[4]
-		
-		xarr[6] = x0 - 0.5*w
-		xarr[7] = xarr[6]
+	#split the x-range where the stellar limb crosses the top or bottom side of the pixel. Between two consecutive
+	# edges, the overlap region is bounded above by either the pixel or the limb, and likewise below.
+	edges[0] = left
+	edges[1] = right
+	n = 2
+	ys[0] = bottom
+	ys[1] = top
+	for i in range(0,2):
+		if -1. < ys[i] < 1.:
+			limb = sqrt((1. - ys[i])*(1. + ys[i]))
+			if left < -limb < right:
+				edges[n] = -limb
+				n += 1
+			if limb > 0. and left < limb < right:
+				edges[n] = limb
+				n += 1
 	
-		#calculate y-coordinates of intersection solutions
-		#yarr = np.zeros(8)
-		yarr[0] = y0 + 0.5*w
-		yarr[1] = yarr[0]
+	#sort the edges
+	for i in range(1,n):
+		j = i
+		while j > 0 and edges[j-1] > edges[j]:
+			tmp = edges[j-1]
+			edges[j-1] = edges[j]
+			edges[j] = tmp
+			j -= 1
+	
+	area = 0.
+	for i in range(0,n-1):
+		a = edges[i]
+		b = edges[i+1]
+		mid = 0.5*(a + b)
+		limb = sqrt((1. - mid)*(1. + mid))
 		
-		yarr[2] = -1.*((1. - 0.5*w - x0)*(1. + 0.5*w + x0))**0.5
-		yarr[3] = -1.*yarr[2]
-		
-		yarr[4] = y0 - 0.5*w
-		yarr[5] = yarr[4]
-		
-		yarr[6] = ((1. + 0.5*w - x0)*(1. - 0.5*w + x0))**0.5
-		yarr[7] = -1.*yarr[6]
-		
-		#label vertices as 1 = top, 2 = right, 3 = bottom, 4 = left
-		#verts = np.zeros(8)
-		for i in range(1,9):
-			verts[i-1] = float(np.ceil(0.5*i))
-		
-		#count up valid solutions
-		xg = []
-		yg = []
-		vg = []
-		num_intersections = 0
-		for jj in range(0,8):
-			#see if the distance between the pixel center and the intersection point is less than or equal to
-			# w/sqrt(2), which is the distance between the pixel center and any corner
-			if ((xarr[jj] - x0)**2 + (yarr[jj] - y0)**2) <= (0.5*w**2):
-				num_intersections +=1
-				xg.append(xarr[jj])
-				yg.append(yarr[jj])
-				vg.append(verts[jj])
-		
-		#print num_intersections
-		#print xg
-		#print yg
-		#print vg
-		if num_intersections==2: #pixel partially overlaps with stellar disk
-			#print "2 called"
-			if (vg[0]%2 == vg[1]%2) and (vg[0] != vg[1]): #either the points of intersection are top/bottom sides of pixel, or they are left/right
-				#calculate overlap area as a trapezoid
-				if vg[0]%2 == 1: #points of intersection are in top/bottom
-					edgedist = x0 - (0.5*w)*np.sign(x0) #distance from x = 0 to nearest vertical edge of box
-					area = 0.5*w*abs(xg[0] + xg[1] - 2*edgedist)
-				else: #left/right
-					edgedist = y0 - (0.5*w)*np.sign(y0) #distance from y = 0 to nearest horizontal edge of box
-					area = 0.5*w*abs(yg[0] + yg[1] - 2*edgedist)
-			
-			elif (vg[0]%2 == vg[1]%2) and (vg[0] == vg[1]): #points of intersection are both on the same face, e.g. for the middle pixel of an odd-N pixel grid at first ingress
-				area = 0. #will add chord correction later.
-			
-			elif (vg[0]%2 != vg[1]%2): #calculate overlap area as a triangle
-				#print "triangle"
-				area = 0.5*abs(xg[1] - xg[0])*abs(yg[1] - yg[0])
-				chord = ((xg[1] - xg[0])**2 + (yg[1] - yg[0])**2)**0.5
-				h = 1. - (1. - (chord**2/4.))**0.5 # 1**2 = (chord/2)**2 + (1-h)**2
-
-				if ((x0**2 + y0**2)**0.5 < (1. - h)):
-				#	print "x0,y0: ({0},{1})".format(x0,y0)
-				#	print "mostly inside"
-					#most of pixel is inside the circle
-					area = w**2 - area
-			
-			#append area with arc correction
-			chord = ((xg[1] - xg[0])**2 + (yg[1] - yg[0])**2)**0.5
-			area = area + np.arcsin(0.5*chord) - 0.5*np.sin(2.*np.arcsin(0.5*chord))
-
-		elif num_intersections==3:
-			#print "3 called"
-			#possibilities:
-			#    left, top, right     = 4, 1, 2. verts_mod2 = 0, 1, 0
-			#    left, bottom, right  = 4, 3, 2. verts_mod2 = 0, 1, 0
-			#    bottom, left, top    = 3, 4, 1. verts_mod2 = 1, 0, 1
-			#    bottom, right, top   = 3, 2, 1. verts_mod2 = 1, 0, 1
-			
-			#catch cases where pixel corner touches edge of stellar disk (happens for pixels touching the midplane, if N is even)
-			corners = np.zeros(3)
-			for i in range(0,3):
-				if (abs(xg[i]) == 1.0) and (abs(yg[i]) == 0.0):
-					corners[i] = 1.
-			
-			if np.sum(corners)==3.:
-				area = 0.
-				
+		if min(top, limb) > max(bottom, -limb):
+			if top < limb:
+				upper = top*(b - a)
 			else:
-				verts_mod2 = [v%2 for v in vg]
-			
-				if np.sum(verts_mod2) == 1: #left, top, right or left, bottom, right
-					middleidx = np.arange(3)[np.array(verts_mod2) == 1]
-					outeridx = np.arange(3)[np.array(verts_mod2) == 0]
-				
-				elif np.sum(verts_mod2) == 2:
-					middleidx = np.arange(3)[np.array(verts_mod2) == 0]
-					outeridx = np.arange(3)[np.array(verts_mod2) == 1]
-			
-				area = w**2
-			
-				middleidx = int(middleidx)
-			
-				for idx in outeridx:
-					triarea = 0.5*abs(xg[idx] - xg[middleidx])*abs(yg[idx] - yg[middleidx])
-				
-					chord = ((xg[idx] - xg[middleidx])**2 + (yg[idx] - yg[middleidx])**2)**0.5
-					h = 1. - (1. - (chord**2/4.))**0.5
-					if ((x0**2 + y0**2)**0.5 < (1. - h)):
-						#most of pixel is inside the circle
-						triarea = -1*triarea
-					
-					area += triarea
-					area += np.arcsin(0.5*chord) - 0.5*np.sin(2.*np.arcsin(0.5*chord))
-			
-		elif num_intersections==4:
-			#print "4 called"
-			#possibilities:
-			#    left, top, top, right        = 4, 1, 1, 2
-			#    left, bottom, bottom, right  = 4, 3, 3, 2
-			#    bottom, left, left, top      = 3, 4, 4, 1
-			#    bottom, right, right, top    = 3, 2, 2, 1
-			
-			middlevert = Counter(vg).most_common(3)[0][0]
-
-			middleidxs = np.arange(4)[np.array(vg) == middlevert]
-			outeridxs = np.arange(4)[~(np.array(vg) == middlevert)]
-			
-			area = w**2
-
-			if middlevert%2 == 1: #middle intersection is on top or bottom
-				outeridx0 = outeridxs[0]
-				outeridx1 = outeridxs[1]
-				
-				middleidx0 = middleidxs[0]
-				middleidx1 = middleidxs[1]
-				
-				xd00 = abs(xg[outeridx0] - xg[middleidx0])
-				xd01 = abs(xg[outeridx0] - xg[middleidx1])
-				
-				if xd00 <= xd01:
-					triarea0 = 0.5*xd00*abs(yg[outeridx0] - yg[middleidx0])
-					chord0 = (xd00**2 + (yg[outeridx0] - yg[middleidx0])**2)**0.5
-					#print triarea0
-					#print chord0
-					area = area - triarea0 + np.arcsin(0.5*chord0) - 0.5*np.sin(2.*np.arcsin(0.5*chord0))
-					
-					triarea1 = 0.5*abs(xg[outeridx1] - xg[middleidx1])*abs(yg[outeridx1] - yg[middleidx1])
-					chord1 = ((xg[outeridx1] - xg[middleidx1])**2 + (yg[outeridx1] - yg[middleidx1])**2)**0.5
-					area = area - triarea1 + np.arcsin(0.5*chord1) - 0.5*np.sin(2.*np.arcsin(0.5*chord1))
-					#print triarea1
-					#print chord1
-				else:
-					triarea0 = 0.5*xd01*abs(yg[outeridx0] - yg[middleidx1])
-					chord0 = (xd01**2 + (yg[outeridx0] - yg[middleidx1])**2)**0.5
-					area = area - triarea0 + np.arcsin(0.5*chord0) - 0.5*np.sin(2.*np.arcsin(0.5*chord0))
-					#print triarea0
-					triarea1 = 0.5*abs(xg[outeridx1] - xg[middleidx0])*abs(yg[outeridx1] - yg[middleidx0])
-					chord1 = ((xg[outeridx1] - xg[middleidx0])**2 + (yg[outeridx1] - yg[middleidx0])**2)**0.5
-					area = area - triarea1 + np.arcsin(0.5*chord1) - 0.5*np.sin(2.*np.arcsin(0.5*chord1))
-					#print triarea1
-					
-				#print area
-				
-			else: #middle intersection is on left or right
-				outeridx0 = outeridxs[0]
-				outeridx1 = outeridxs[1]
-				
-				middleidx0 = middleidxs[0]
-				middleidx1 = middleidxs[1]
-				
-				yd00 = abs(yg[outeridx0] - yg[middleidx0])
-				yd01 = abs(yg[outeridx0] - yg[middleidx1])
-				
-				if yd00 <= yd01:
-					triarea0 = 0.5*yd00*abs(xg[outeridx0] - xg[middleidx0])
-					chord0 = (yd00**2 + (xg[outeridx0] - xg[middleidx0])**2)**0.5
-					#print triarea0
-					area = area - triarea0 + np.arcsin(0.5*chord0) - 0.5*np.sin(2.*np.arcsin(0.5*chord0))
-					
-					triarea1 = 0.5*abs(xg[outeridx1] - xg[middleidx1])*abs(yg[outeridx1] - yg[middleidx1])
-					chord1 = ((xg[outeridx1] - xg[middleidx1])**2 + (yg[outeridx1] - yg[middleidx1])**2)**0.5
-					area = area - triarea1 + np.arcsin(0.5*chord1) - 0.5*np.sin(2.*np.arcsin(0.5*chord1))
-					#print triarea1
-				else:
-					triarea0 = 0.5*yd01*abs(xg[outeridx0] - xg[middleidx1])
-					chord0 = (yd01**2 + (xg[outeridx0] - xg[middleidx1])**2)**0.5
-					area = area - triarea0 + np.arcsin(0.5*chord0) - 0.5*np.sin(2.*np.arcsin(0.5*chord0))
-					#print triarea0
-					triarea1 = 0.5*abs(xg[outeridx1] - xg[middleidx0])*abs(yg[outeridx1] - yg[middleidx0])
-					chord1 = ((xg[outeridx1] - xg[middleidx0])**2 + (yg[outeridx1] - yg[middleidx0])**2)**0.5
-					area = area - triarea1 + np.arcsin(0.5*chord1) - 0.5*np.sin(2.*np.arcsin(0.5*chord1))
-					#print triarea1
-				
-		elif num_intersections==6: #only called in the case of a 1x1 grid
-			#eliminate intersections at the top and bottom of the stellar disk, which add no information
-			non_tb_x = []
-			non_tb_y = []
-
-			if w == 2.: #one-row grid
-				for i in range(0,6):
-					if (abs(xg[i]) == 0.0) and (abs(yg[i]) == 1.0):
-						pass
-					else:
-						non_tb_x.append(xg[i])
-						non_tb_y.append(yg[i])
-
-				non_tb_x = np.array(non_tb_x)
-				non_tb_y = np.array(non_tb_y)
-
-				if (len(non_tb_x) == 0) & (len(non_tb_y)==0):
-					if ((x0**2 + y0**2) < 1.): #pixel is fully inside stellar disk, so the occulted area is the area of the star
-						#print "called"
-						area = np.pi
-					elif ((x0**2 + y0**2) == 1.): #pixel is exactly halfway inside stellar disk, so the occulted area is half the area of the star
-						area = np.pi/2.
-					else:
-						area = 0.
-
-				else:
-					chord = ((non_tb_x[1] - non_tb_x[0])**2 + (non_tb_y[1] - non_tb_y[0])**2)**0.5
-					unobscured_area = np.arcsin(0.5*chord) - 0.5*np.sin(2.*np.arcsin(0.5*chord))
-					if ((x0**2 + y0**2) < 1.):
-						return 1.0 - (unobscured_area/np.pi)
-					else:
-						area = 0.
-
-			elif w == 1.: #two-row grid
-				tbandside = [0,0]
-
-				for i in range(0,6):
-					if (abs(xg[i]) == 0.0) and (abs(yg[i]) == 1.0):
-						tbandside[0] = 1
-					if (abs(xg[i]) == 1.0) and (abs(yg[i]) == 0.0):
-						tbandside[1] = 1
-
-				if sum(tbandside) == 2:
-					area = np.pi/4.
-
-				else:
-					if ((x0**2 + y0**2) < 1.): #pixel is fully inside stellar disk
-						area = w**2
-					else:
-						area = 0.
-
-
-		else:    #no valid intersection points found
-			if ((x0**2 + y0**2) < 1.): #pixel is fully inside stellar disk
-				area = np.min([w**2,np.pi]) #to account for the case of a one-row grid
-		
-			else: #pixel is fully outside stellar disk
-				area = 0.
+				upper = circle_integral(b) - circle_integral(a)
+			if bottom > -limb:
+				lower = bottom*(b - a)
+			else:
+				lower = circle_integral(a) - circle_integral(b)
+			area += upper - lower
 	
-	norm_area = area/np.pi #normalize by stellar area, which is pi*1**2
-	#print norm_area
-	return norm_area
+	return area/pi #normalize by stellar area, which is pi*1**2
 
 cpdef LDfluxsmall(x, y, t, Ar_occ, double c1, double c2, double c3, double c4, double w):
 	"""

@@ -1,4 +1,4 @@
-# cython: profile=True
+# cython: profile=True, language_level=3
 from __future__ import division
 import numpy as np
 from scipy import stats
@@ -54,7 +54,7 @@ def lowres_grid_ti(ti, nside, method='mode', rounding=True):
         thisneighborhoodmask = ((tau_orig_pos[:,:,0] > leftedge) & (tau_orig_pos[:,:,0] < rightedge) & (tau_orig_pos[:,:,1] > bottomedge) & (tau_orig_pos[:,:,1] < topedge))
         
         if method=='mode':
-            lowres_tau[i,j] = np.round(stats.mode(ti.opacitymat[thisneighborhoodmask],axis=None)[0][0])
+            lowres_tau[i,j] = np.round(np.ravel(stats.mode(ti.opacitymat[thisneighborhoodmask],axis=None)[0])[0])
         elif method=='mean':
             if rounding==True:
                 lowres_tau[i,j] = np.round(np.mean(ti.opacitymat[thisneighborhoodmask]))

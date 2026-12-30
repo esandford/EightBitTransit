@@ -12,10 +12,14 @@ To install EightBitTransit, download this directory, navigate to it, and run:
 
 `python setup.py install`
 
+To run the regression tests after building: `pytest`.
+
 # Dependencies #
+* Cython
 * Numpy
 * Scipy
 * Matplotlib
+* Imageio
 * Copy
 * Math
 * Itertools
