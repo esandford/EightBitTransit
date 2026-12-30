@@ -40,3 +40,12 @@ def test_opaque_grid_flux(N, M):
     F, t = light_curve(np.ones((N, M)), np.linspace(-10., 10., 201), v=0.4)
     assert F.min() > -1e-12 and F.max() <= 1. + 1e-12
     assert np.all(np.diff(F[t <= -0.6]) <= 1e-12)
+
+
+def test_gen_LC_new_times():
+    grid = np.random.RandomState(0).rand(6, 6)
+    t1 = np.linspace(-1., 1., 21)
+    for t2 in (t1 + 0.5, t1[3:9], np.linspace(-1., 1., 41)):
+        ti = TransitingImage(opacitymat=grid, v=1., t_ref=0., t_arr=t1)
+        ti.gen_LC(t1)
+        np.testing.assert_allclose(ti.gen_LC(t2)[0], light_curve(grid, t2)[0])

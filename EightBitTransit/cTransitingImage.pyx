@@ -86,10 +86,11 @@ class TransitingImage(object):
 		#updates self.t_arr if the passed t_arr is different
 		gridshape = np.shape(self.opacitymat)
 		
-		if ~np.all(t_arr == self.t_arr):
+		if not np.array_equal(t_arr, self.t_arr):
 			#print "new times"
 			self.t_arr = t_arr
 			self.positions, self.t_arr = positions(n=gridshape[0], m=gridshape[1], t=self.t_arr, tref=self.t_ref, v=self.v)
+			self.areas = None #any stored areas belong to the old times
 		
 		if self.LDlaw == "uniform":
 			if self.areas is None:
